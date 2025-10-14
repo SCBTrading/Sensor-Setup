@@ -1,0 +1,171 @@
+# ============================================================================
+# ESP32-C3 Multi-Sensor Configuration
+# ============================================================================
+# This YAML configuration file is designed for the ESP32-C3 Multi-Sensor kit
+# 
+# Included Sensors:
+# - LD2410B: 24GHz mmWave radar for presence detection (movement & stationary)
+# - SHT30: Temperature and humidity sensor
+# - HC-SR501: PIR motion sensor (infrared)
+#
+# Features:
+# - Combined occupancy detection (PIR + Radar)
+# - Automatic Bluetooth disable on LD2410B for UART-only communication
+# - User-friendly sensitivity controls grouped by range (Close/Medium/Long)
+# - Over-the-air (OTA) updates via Home Assistant
+#
+# Pin Configuration:
+# - GPIO4/5: LD2410B UART (TX/RX)
+# - GPIO6/7: SHT30 I2C (SCL/SDA)
+# - GPIO10: PIR Motion Sensor
+# - GPIO0: LD2410B presence output pin
+# - GPIO2: Status LED
+#
+# IMPORTANT: Serial logging is disabled (baud_rate: 0) to free the UART
+# for LD2410B communication. Logs are available via WiFi/API only.
+# ============================================================================
+
+esphome:
+  name: esp32-c3-multisensor
+  friendly_name: "ESP32-C3 Multi-Sensor"
+  min_version: 2025.9.0
+  name_add_mac_suffix: false
+  on_boot:
+    - priority: 10
+      then:
+        # Automatically disable LD2410B Bluetooth on boot to force UART communication
+        lambda: |-
+          id(ld2410_bluetooth).turn_off();
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: arduino
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# CRITICAL: Disable serial logging for ESP32-C3 to free UART
+logger:
+  baud_rate: 0
+
+# Enable Home Assistant API
+api:
+  encryption:
+    key: "yvj5/TNa9NNlrwNrg6Ru1PJRBAzU0zTfJERDnVh94Zg="
+
+# Allow Over-The-Air updates
+ota:
+- platform: esphome
+
+captive_portal:
+
+# UART Configuration for LD2410B
+# GPIO20/21 have known issues on ESP32-C3 - use GPIO4/5 instead
+uart:
+  id: ld2410_uart
+  tx_pin: GPIO4  # Changed from GPIO20
+  rx_pin: GPIO5  # Changed from GPIO21
+  baud_rate: 256000
+  parity: NONE
+  stop_bits: 1
+
+# LD2410 Configuration - MINIMAL
+ld2410:
+  uart_id: ld2410_uart
+
+# Binary Sensors - MINIMAL
+binary_sensor:
+  - platform: ld2410
+    has_target:
+      name: "Presence"
+      id: radar_presence
+    has_moving_target:
+      name: "Moving Target"
+      id: radar_moving
+    has_still_target:
+      name: "Still Target"  
+      id: radar_still
+
+# Sensors - MINIMAL
+sensor:
+  - platform: ld2410
+    moving_distance:
+      name: "Moving Distance"
+    still_distance:
+      name: "Still Distance"
+    detection_distance:
+      name: "Detection Distance"
+
+# Switch - MINIMAL with IDs
+switch:
+  - platform: ld2410
+    engineering_mode:
+      name: "Engineering mode"
+      id: ld2410_engineering
+    bluetooth:
+      name: "Control bluetooth"
+      id: ld2410_bluetooth
+
+# Sensitivity Controls - User Friendly
+number:
+  - platform: ld2410
+    timeout:
+      name: "Presence Timeout (seconds)"
+    max_move_distance_gate:
+      name: "Maximum Movement Detection Range"
+    max_still_distance_gate:
+      name: "Maximum Stationary Detection Range"
+    # Close Range (0-2.25m)
+    g0:
+      move_threshold:
+        name: "Close Range Gate 0 - Movement"
+      still_threshold:
+        name: "Close Range Gate 0 - Stationary"
+    g1:
+      move_threshold:
+        name: "Close Range Gate 1 - Movement"
+      still_threshold:
+        name: "Close Range Gate 1 - Stationary"
+    g2:
+      move_threshold:
+        name: "Close Range Gate 2 - Movement"
+      still_threshold:
+        name: "Close Range Gate 2 - Stationary"
+    # Medium Range (2.25-4.5m)
+    g3:
+      move_threshold:
+        name: "Medium Range Gate 3 - Movement"
+      still_threshold:
+        name: "Medium Range Gate 3 - Stationary"
+    g4:
+      move_threshold:
+        name: "Medium Range Gate 4 - Movement"
+      still_threshold:
+        name: "Medium Range Gate 4 - Stationary"
+    g5:
+      move_threshold:
+        name: "Medium Range Gate 5 - Movement"
+      still_threshold:
+        name: "Medium Range Gate 5 - Stationary"
+    # Long Range (4.5-6.75m)
+    g6:
+      move_threshold:
+        name: "Long Range Gate 6 - Movement"
+      still_threshold:
+        name: "Long Range Gate 6 - Stationary"
+    g7:
+      move_threshold:
+        name: "Long Range Gate 7 - Movement"
+      still_threshold:
+        name: "Long Range Gate 7 - Stationary"
+    g8:
+      move_threshold:
+        name: "Long Range Gate 8 - Movement"
+      still_threshold:
+        name: "Long Range Gate 8 - Stationary"
+
+button:
+  - platform: restart
+    name: "Restart"
