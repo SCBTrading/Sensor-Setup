@@ -1,28 +1,20 @@
 # ============================================================================
-# ESP32-C3 Multi-Sensor Configuration
+# ESP32-C3 Multi-Sensor Configuration - CUSTOMER SIMPLE VERSION
 # ============================================================================
-# This YAML configuration file is designed for the ESP32-C3 Multi-Sensor kit
+# This configuration only includes essential sensors that most customers need.
+# Advanced/diagnostic sensors are commented out to reduce clutter.
 # 
-# Included Sensors:
-# - LD2410B: 24GHz mmWave radar for presence detection (movement & stationary)
-# - SHT30: Temperature and humidity sensor
-# - HC-SR501: PIR motion sensor (infrared)
+# WHAT YOU'LL SEE IN HOME ASSISTANT:
+# - Room Occupied (yes/no) ← Use this for automations
+# - Temperature
+# - Humidity  
+# - WiFi Signal
+# - Detection Range (slider to adjust how far sensor detects)
+# - Presence Timeout (slider to adjust how long "occupied" stays on)
+# - Stationary Range (slider for stationary detection distance)
+# - Restart Device (button)
 #
-# Features:
-# - Combined occupancy detection (PIR + Radar)
-# - Automatic Bluetooth disable on LD2410B for UART-only communication
-# - User-friendly sensitivity controls grouped by range (Close/Medium/Long)
-# - Over-the-air (OTA) updates via Home Assistant
-#
-# Pin Configuration:
-# - GPIO4/5: LD2410B UART (TX/RX)
-# - GPIO6/7: SHT30 I2C (SCL/SDA)
-# - GPIO10: PIR Motion Sensor
-# - GPIO0: LD2410B presence output pin
-# - GPIO2: Status LED
-#
-# IMPORTANT: Serial logging is disabled (baud_rate: 0) to free the UART
-# for LD2410B communication. Logs are available via WiFi/API only.
+# If you need more diagnostic info, uncomment the sections marked "ADVANCED"
 # ============================================================================
 
 esphome:
@@ -33,7 +25,7 @@ esphome:
   on_boot:
     - priority: 10
       then:
-        # Automatically disable LD2410B Bluetooth on boot to force UART communication
+        # Automatically disable LD2410B Bluetooth on boot
         lambda: |-
           id(ld2410_bluetooth).turn_off();
 
@@ -46,126 +38,178 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
-# CRITICAL: Disable serial logging for ESP32-C3 to free UART
+# Disable serial logging to free UART for LD2410B
 logger:
   baud_rate: 0
 
-# Enable Home Assistant API
 api:
   encryption:
     key: "yvj5/TNa9NNlrwNrg6Ru1PJRBAzU0zTfJERDnVh94Zg="
 
-# Allow Over-The-Air updates
 ota:
 - platform: esphome
 
 captive_portal:
 
-# UART Configuration for LD2410B
-# GPIO20/21 have known issues on ESP32-C3 - use GPIO4/5 instead
+# I2C for SHT30
+i2c:
+  sda: GPIO7
+  scl: GPIO6
+  scan: true
+  id: bus_a
+
+# UART for LD2410B
 uart:
   id: ld2410_uart
-  tx_pin: GPIO4  # Changed from GPIO20
-  rx_pin: GPIO5  # Changed from GPIO21
+  tx_pin: GPIO4
+  rx_pin: GPIO5
   baud_rate: 256000
   parity: NONE
   stop_bits: 1
 
-# LD2410 Configuration - MINIMAL
 ld2410:
   uart_id: ld2410_uart
 
-# Binary Sensors - MINIMAL
+# ============================================================================
+# CUSTOMER-FACING SENSORS - These appear in Home Assistant
+# ============================================================================
+
+sensor:
+  # Main environmental sensors
+  - platform: sht3xd
+    temperature:
+      name: "Temperature"
+      id: temperature
+      accuracy_decimals: 1
+    humidity:
+      name: "Humidity" 
+      id: humidity
+      accuracy_decimals: 1
+    address: 0x44
+    update_interval: 30s
+
+  # WiFi signal for troubleshooting
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+
+  # ADVANCED: Uncomment these if you want to see raw radar data for troubleshooting
+  # - platform: ld2410
+  #   moving_distance:
+  #     name: "Movement Distance"
+  #   still_distance:
+  #     name: "Stationary Distance"
+  #   moving_energy:
+  #     name: "Movement Strength"
+  #   still_energy:
+  #     name: "Stationary Strength"
+  #   detection_distance:
+  #     name: "Detection Range"
+
+  # - platform: uptime
+  #   name: "Uptime"
+
+# ============================================================================
+# MAIN PRESENCE DETECTION - This is what customers use for automations
+# ============================================================================
+
 binary_sensor:
+  # THE MAIN SENSOR - Room Occupied (combines PIR + Radar)
+  - platform: template
+    name: "Room Occupied"
+    id: room_occupied
+    device_class: occupancy
+    lambda: |-
+      return id(pir_motion).state || id(radar_presence).state;
+    filters:
+      - delayed_off: 30s
+
+  # Individual sensors - needed for "Room Occupied" to work
+  # These are hidden by default with internal: true
+  - platform: gpio
+    pin: 
+      number: GPIO10
+      mode: INPUT_PULLDOWN
+    name: "PIR Motion"
+    id: pir_motion
+    device_class: motion
+    internal: true
+    filters:
+      - delayed_off: 2s
+
   - platform: ld2410
     has_target:
-      name: "Presence"
+      name: "Radar Presence"
       id: radar_presence
-    has_moving_target:
-      name: "Moving Target"
-      id: radar_moving
-    has_still_target:
-      name: "Still Target"  
-      id: radar_still
+      internal: true
 
-# Sensors - MINIMAL
-sensor:
-  - platform: ld2410
-    moving_distance:
-      name: "Moving Distance"
-    still_distance:
-      name: "Still Distance"
-    detection_distance:
-      name: "Detection Distance"
+  # ADVANCED: Uncomment if you want to see individual detection states
+  # - platform: gpio
+  #   pin:
+  #     number: GPIO0
+  #     mode: INPUT_PULLDOWN
+  #   name: "Radar Output Pin"
+  #   id: gpio_out_presence
+  #   device_class: presence
 
-# Switch - MINIMAL with IDs
-switch:
-  - platform: ld2410
-    engineering_mode:
-      name: "Engineering mode"
-      id: ld2410_engineering
-    bluetooth:
-      name: "Control bluetooth"
-      id: ld2410_bluetooth
+  # - platform: ld2410
+  #   has_moving_target:
+  #     name: "Movement Detected"
+  #     id: radar_moving
+  #   has_still_target:
+  #     name: "Stationary Detected"  
+  #     id: radar_still
+  #   out_pin_presence_status:
+  #     name: "Radar Pin Status"
 
-# Sensitivity Controls - User Friendly
+# ============================================================================
+# SIMPLE CONTROLS - Only the essentials
+# ============================================================================
+
 number:
   - platform: ld2410
     timeout:
-      name: "Presence Timeout (seconds)"
+      name: "Presence Timeout"
     max_move_distance_gate:
-      name: "Maximum Movement Detection Range"
+      name: "Detection Range"
     max_still_distance_gate:
-      name: "Maximum Stationary Detection Range"
-    # Close Range (0-2.25m)
-    g0:
-      move_threshold:
-        name: "Close Range Gate 0 - Movement"
-      still_threshold:
-        name: "Close Range Gate 0 - Stationary"
-    g1:
-      move_threshold:
-        name: "Close Range Gate 1 - Movement"
-      still_threshold:
-        name: "Close Range Gate 1 - Stationary"
-    g2:
-      move_threshold:
-        name: "Close Range Gate 2 - Movement"
-      still_threshold:
-        name: "Close Range Gate 2 - Stationary"
-    # Medium Range (2.25-4.5m)
-    g3:
-      move_threshold:
-        name: "Medium Range Gate 3 - Movement"
-      still_threshold:
-        name: "Medium Range Gate 3 - Stationary"
-    g4:
-      move_threshold:
-        name: "Medium Range Gate 4 - Movement"
-      still_threshold:
-        name: "Medium Range Gate 4 - Stationary"
-    g5:
-      move_threshold:
-        name: "Medium Range Gate 5 - Movement"
-      still_threshold:
-        name: "Medium Range Gate 5 - Stationary"
-    # Long Range (4.5-6.75m)
-    g6:
-      move_threshold:
-        name: "Long Range Gate 6 - Movement"
-      still_threshold:
-        name: "Long Range Gate 6 - Stationary"
-    g7:
-      move_threshold:
-        name: "Long Range Gate 7 - Movement"
-      still_threshold:
-        name: "Long Range Gate 7 - Stationary"
-    g8:
-      move_threshold:
-        name: "Long Range Gate 8 - Movement"
-      still_threshold:
-        name: "Long Range Gate 8 - Stationary"
+      name: "Stationary Range"
+    # Hide individual gate controls - factory defaults work for 90% of cases
+    # Advanced users can uncomment these in the YAML if needed
+
+switch:
+  - platform: ld2410
+    bluetooth:
+      name: "Bluetooth"
+      id: ld2410_bluetooth
+      internal: true  # Hidden - auto-disabled on boot anyway
+  # ADVANCED: Uncomment if you need engineering mode for deep tuning
+  # - platform: ld2410
+  #   engineering_mode:
+  #     name: "Advanced Mode"
+  #     id: ld2410_engineering
+
+text_sensor:
+  # ADVANCED: Uncomment if you want to see device info
+  # - platform: version
+  #   name: "Firmware Version"
+  
+  # - platform: wifi_info
+  #   ip_address:
+  #     name: "IP Address"
+  #   ssid:
+  #     name: "WiFi Network"
 
 button:
   - platform: restart
-    name: "Restart"
+    name: "Restart Device"
+  
+  - platform: ld2410
+    factory_reset:
+      name: "Reset to Factory Defaults"
+    restart_module:
+      name: "Restart Radar Module"
+
+time:
+  - platform: homeassistant
+    id: esptime
